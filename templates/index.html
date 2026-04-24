@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>r/LocalLLaMA 热帖分析仪</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 自定义一些动画和样式 */
+        .loading-dot { animation: blink 1.4s infinite both; }
+        .loading-dot:nth-child(2) { animation-delay: 0.2s; }
+        .loading-dot:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes blink {
+            0% { opacity: .2; }
+            20% { opacity: 1; }
+            100% { opacity: .2; }
+        }
+        .markdown-body { font-size: 0.875rem; color: #4b5563; }
+        .markdown-body p { margin-bottom: 0.5rem; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen text-gray-800 font-sans">
+    <div class="container mx-auto px-4 py-8 max-w-5xl">
+        <!-- 头部标题区 -->
+        <header class="text-center mb-10">
+            <h1 class="text-4xl font-extrabold text-indigo-600 mb-2">r/LocalLLaMA AI 洞察</h1>
+            <p class="text-gray-500">免认证抓取 Reddit 热帖，使用大模型自动生成摘要和标签</p>
+        </header>
+
+        <!-- 控制面板 -->
+        <div class="bg-white rounded-xl shadow-md p-6 mb-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="flex flex-wrap items-center gap-6 w-full sm:w-auto">
+                <div class="flex items-center gap-2 w-full sm:w-auto">
+                    <label class="font-semibold text-gray-700 whitespace-nowrap">时间范围:</label>
+                    <input type="date" id="start_date" class="border border-gray-300 rounded-lg px-3 py-2 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full sm:w-auto">
+                    <span class="text-gray-500">至</span>
+                    <input type="date" id="end_date" class="border border-gray-300 rounded-lg px-3 py-2 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full sm:w-auto">
+                </div>
+                <div class="flex items-center gap-2 w-full sm:w-auto">
+                    <label class="font-semibold text-gray-700 whitespace-nowrap">抓取数量:</label>
+                    <select id="post_limit" class="border border-gray-300 rounded-lg px-3 py-2 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full sm:w-auto">
+                        <option value="10">10 条</option>
+                        <option value="20">20 条</option>
+                        <option value="30">30 条</option>
+                        <option value="50">50 条</option>
+                        <option value="100" selected>100 条</option>
+                    </select>
+                </div>
+            </div>
+            <button id="start_btn" onclick="startAnalysis()" class="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-6 rounded-lg transition-colors duration-200 flex items-center justify-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                  <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" />
+                </svg>
+                开始分析
+            </button>
+        </div>
+
+        <!-- 进度与状态区 -->
+        <div id="status_container" class="hidden bg-blue-50 border-l-4 border-blue-500 p-4 mb-8 rounded-r-lg">
+            <div class="flex items-center">
+                <div class="flex-shrink-0">
+                    <svg class="h-5 w-5 text-blue-400 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                </div>
+                <div class="ml-3">
+                    <p id="status_text" class="text-sm text-blue-700 font-medium">正在准备...</p>
+                </div>
+            </div>
+            <div id="progress_wrapper" class="hidden mt-3">
+                <div class="w-full bg-blue-200 rounded-full h-2.5">
+                    <div id="progress_bar" class="bg-blue-600 h-2.5 rounded-full" style="width: 0%"></div>
+                </div>
+                <p id="progress_text" class="text-xs text-blue-600 mt-1 text-right">0/100</p>
+            </div>
+        </div>
+
+        <!-- 帖子展示网格 -->
+        <div id="posts_grid" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- 卡片将通过 JS 动态插入到这里 -->
+        </div>
+    </div>
+
+    <script>
+        let eventSource = null;
+
+        // 默认初始化为过去30天到今天
+        document.addEventListener("DOMContentLoaded", () => {
+            const today = new Date();
+            const lastMonth = new Date();
+            lastMonth.setMonth(today.getMonth() - 1);
+            
+            // 格式化为 YYYY-MM-DD
+            document.getElementById('end_date').value = today.toISOString().split('T')[0];
+            document.getElementById('start_date').value = lastMonth.toISOString().split('T')[0];
+        });
+
+        function startAnalysis() {
+            const btn = document.getElementById('start_btn');
+            const startDate = document.getElementById('start_date').value;
+            const endDate = document.getElementById('end_date').value;
+            const limit = document.getElementById('post_limit').value;
+            
+            if (!startDate || !endDate) {
+                alert("请选择完整的开始和结束日期！");
+                return;
+            }
+
+            if (new Date(startDate) > new Date(endDate)) {
+                alert("开始日期不能晚于结束日期！");
+                return;
+            }
+
+            const statusContainer = document.getElementById('status_container');
+            const statusText = document.getElementById('status_text');
+            const progressWrapper = document.getElementById('progress_wrapper');
+            const progressBar = document.getElementById('progress_bar');
+            const progressText = document.getElementById('progress_text');
+            const postsGrid = document.getElementById('posts_grid');
+
+            // 禁用按钮，清空已有内容
+            btn.disabled = true;
+            btn.classList.add('opacity-50', 'cursor-not-allowed');
+            postsGrid.innerHTML = '';
+            statusContainer.classList.remove('hidden');
+            progressWrapper.classList.add('hidden');
+            statusText.innerText = '正在连接服务器...';
+            progressBar.style.width = '0%';
+            
+            if (eventSource) {
+                eventSource.close();
+            }
+
+            // 发起 SSE 请求
+            eventSource = new EventSource(`/api/analyze?start_date=${startDate}&end_date=${endDate}&limit=${limit}`);
+
+            eventSource.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+
+                if (data.type === 'status') {
+                    statusText.innerText = data.message;
+                } 
+                else if (data.type === 'progress') {
+                    progressWrapper.classList.remove('hidden');
+                    const percent = Math.round((data.current / data.total) * 100);
+                    progressBar.style.width = `${percent}%`;
+                    progressText.innerText = `${data.current} / ${data.total}`;
+                    statusText.innerText = `正在分析: ${data.title}`;
+                } 
+                else if (data.type === 'post') {
+                    // 渲染卡片
+                    renderCard(data.data, postsGrid);
+                } 
+                else if (data.type === 'done') {
+                    statusText.innerText = data.message;
+                    finish();
+                } 
+                else if (data.type === 'error') {
+                    statusText.innerText = `错误: ${data.message}`;
+                    statusContainer.classList.remove('bg-blue-50', 'border-blue-500');
+                    statusContainer.classList.add('bg-red-50', 'border-red-500');
+                    statusText.classList.remove('text-blue-700');
+                    statusText.classList.add('text-red-700');
+                    finish();
+                }
+            };
+
+            eventSource.onerror = function() {
+                statusText.innerText = '服务器连接中断。';
+                finish();
+            };
+
+            function finish() {
+                eventSource.close();
+                btn.disabled = false;
+                btn.classList.remove('opacity-50', 'cursor-not-allowed');
+                // 隐藏 Loading 动画图标
+                const svg = statusContainer.querySelector('svg');
+                if(svg) svg.classList.remove('animate-spin');
+            }
+        }
+
+        function renderCard(post, container) {
+            const card = document.createElement('div');
+            card.className = 'bg-white rounded-xl shadow-sm hover:shadow-lg transition-shadow duration-300 border border-gray-100 overflow-hidden flex flex-col';
+            
+            // Tags HTML
+            const tagsHtml = post.tags.map(tag => 
+                `<span class="inline-block bg-indigo-100 text-indigo-800 text-xs px-2 py-1 rounded-full font-medium mr-2 mb-2">#${tag}</span>`
+            ).join('');
+
+            // Top Comments HTML
+            const commentsHtml = post.top_comments.map((c, i) => 
+                `<div class="mb-2 pb-2 border-b border-gray-100 last:border-0"><span class="text-gray-400 font-bold mr-2">#${i+1}</span><span class="text-gray-600 text-sm">${c}</span></div>`
+            ).join('');
+
+            // Content preview (处理没有正文的情况)
+            const contentHtml = post.content 
+                ? `<details class="text-sm text-gray-500 mb-4 cursor-pointer group">
+                     <summary class="font-medium text-gray-700 group-hover:text-indigo-600 transition-colors">查看正文 (点击展开)</summary>
+                     <div class="mt-2 p-3 bg-gray-50 rounded text-xs whitespace-pre-wrap max-h-48 overflow-y-auto">${post.content}</div>
+                   </details>`
+                : `<p class="text-sm text-gray-400 mb-4 italic">无正文内容</p>`;
+
+            card.innerHTML = `
+                <div class="p-6 flex-grow">
+                    <!-- 标题和链接 -->
+                    <a href="${post.url}" target="_blank" class="block text-xl font-bold text-gray-900 hover:text-indigo-600 transition-colors mb-3 line-clamp-2">
+                        ${post.title}
+                    </a>
+                    
+                    <!-- AI 摘要 -->
+                    <div class="bg-indigo-50 border-l-4 border-indigo-500 p-3 mb-4 rounded-r">
+                        <p class="text-sm font-semibold text-indigo-900 mb-1 flex items-center gap-1">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                            AI 一句话总结
+                        </p>
+                        <p class="text-sm text-indigo-800">${post.summary}</p>
+                    </div>
+
+                    <!-- 标签 -->
+                    <div class="mb-4 flex flex-wrap">
+                        ${tagsHtml}
+                    </div>
+
+                    <!-- 正文 -->
+                    ${contentHtml}
+
+                    <!-- 热评 -->
+                    <details class="text-sm text-gray-500 cursor-pointer group">
+                        <summary class="font-medium text-gray-700 group-hover:text-indigo-600 transition-colors flex justify-between items-center">
+                            <span>前排热评 (Top 10)</span>
+                            <span class="bg-gray-100 text-gray-600 py-1 px-2 rounded-full text-xs">${post.num_comments} 评论</span>
+                        </summary>
+                        <div class="mt-3 bg-gray-50 p-3 rounded max-h-60 overflow-y-auto">
+                            ${commentsHtml || '<p class="text-xs text-gray-400">暂无评论</p>'}
+                        </div>
+                    </details>
+                </div>
+                
+                <!-- 底部状态栏 -->
+                <div class="bg-gray-50 px-6 py-3 border-t border-gray-100 flex items-center justify-between text-sm text-gray-500">
+                    <div class="flex items-center gap-1 font-semibold text-orange-500">
+                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M3.293 9.707a1 1 0 010-1.414l6-6a1 1 0 011.414 0l6 6a1 1 0 01-1.414 1.414L11 5.414V17a1 1 0 11-2 0V5.414L4.707 9.707a1 1 0 01-1.414 0z" clip-rule="evenodd"></path></svg>
+                        ${post.upvotes} Upvotes
+                    </div>
+                    <a href="${post.url}" target="_blank" class="text-indigo-600 hover:text-indigo-800 font-medium">在 Reddit 查看 &rarr;</a>
+                </div>
+            `;
+            
+            container.appendChild(card);
+        }
+    </script>
+</body>
+</html>
