@@ -1,12 +1,12 @@
 # r/LocalLLaMA Reddit 热帖分析仪
 
 这是一个基于 Python (FastAPI) 和纯 HTML/JS 构建的全栈应用程序。
-它可以自动从 Reddit (r/LocalLLaMA) 抓取特定时间段内的热门帖子，并调用 PPIO 派欧云的 AI 大模型，为你自动生成**一句话总结**和**关键词标签**。支持 SSE 流式渲染，体验如丝般顺滑。
+它可以自动从 Reddit (r/LocalLLaMA) 抓取特定时间段内的热门帖子，并调用 派欧云的 AI 大模型，为你自动生成**一句话总结**和**关键词标签**。支持 SSE 流式渲染，体验如丝般顺滑。
 
 ## 🚀 核心特性
 - **免认证抓取**：自动捕获并绕过 Reddit 的 429 频控限制，无需申请繁琐的官方 OAuth API。
 - **SSE 流式输出**：前端无需干等，处理完一条帖子立刻展示成精美的卡片。
-- **大模型总结**：内置兼容 OpenAI API 的 PPIO 大模型调用（并针对免费额度设置了自动退避重试）。
+- **大模型总结**：内置兼容 OpenAI API 的 大模型调用（并针对免费额度设置了自动退避重试）。
 
 ---
 
@@ -24,14 +24,14 @@ pip install -r requirements.txt
 为了让 AI 总结功能生效，你需要配置大模型的 API 密钥。
 
 1. 在项目根目录下，复制 `ppio.env.example` 文件并重命名为 `ppio.env`。
-2. 打开 `ppio.env`，填入你的真实信息：
+2. 打开 `.env`，填入你的真实信息：
    ```env
-   PPIO_API_KEY=sk_这里填入你的真实API_KEY
-   PPIO_MODEL=zai-org/glm-5-turbo
-   PPIO_BASE_URL=https://api.ppinfra.com/v3/openai
+   API_KEY=sk_这里填入你的真实API_KEY
+   MODEL=zai-org/glm-5-turbo
+   BASE_URL=https://api.ppinfra.com/v3/openai
    ```
 
-*(注意：`.gitignore` 已经配置好会忽略 `ppio.env` 文件，防止你把私钥泄露到 GitHub 上。)*
+*(注意：`.gitignore` 已经配置好会忽略 `.env` 文件，防止你把私钥泄露到 GitHub 上。)*
 
 ### 第三步：启动服务
 在终端中运行以下命令启动 FastAPI 后端服务器：
